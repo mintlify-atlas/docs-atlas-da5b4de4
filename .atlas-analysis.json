@@ -1,0 +1,102 @@
+{
+  "projectType": "general",
+  "projectName": "Multi-Camera Video Synchronization",
+  "projectDescription": "A Flask-based tool for aligning multiple video tracks using visual motion detection or audio cross-correlation",
+  "theme": "palm",
+  "primaryColor": "#00d9ff",
+  "lightColor": "#6ef0ff",
+  "darkColor": "#0088aa",
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "introduction",
+              "installation",
+              "quickstart"
+            ]
+          },
+          {
+            "group": "Core Concepts",
+            "pages": [
+              "concepts/synchronization-methods",
+              "concepts/visual-sync",
+              "concepts/audio-sync",
+              "concepts/offset-semantics"
+            ]
+          },
+          {
+            "group": "User Guide",
+            "pages": [
+              "guides/using-the-ui",
+              "guides/configuration",
+              "guides/interpreting-results"
+            ]
+          },
+          {
+            "group": "Evaluation Suite",
+            "pages": [
+              "evaluation/overview",
+              "evaluation/workflow",
+              "evaluation/metrics",
+              "evaluation/visualization"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "API Reference",
+        "groups": [
+          {
+            "group": "Core Modules",
+            "pages": [
+              "api/audio-sync",
+              "api/visual-sync",
+              "api/video-sync"
+            ]
+          },
+          {
+            "group": "Utilities",
+            "pages": [
+              "api/config",
+              "api/utils",
+              "api/ui"
+            ]
+          },
+          {
+            "group": "Evaluation",
+            "pages": [
+              "api/evaluation/offset-generation",
+              "api/evaluation/run-batch",
+              "api/evaluation/compute-metrics",
+              "api/evaluation/visualize-results"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "Dual synchronization methods (visual motion and audio GCC-PHAT)",
+    "Flask-based web UI with multi-video preview",
+    "Sub-frame accuracy alignment using FFmpeg",
+    "Comprehensive evaluation suite with reproducible benchmarks",
+    "Global optimization for multi-camera consistency",
+    "Support for silent videos via motion detection"
+  ],
+  "publicApiSurface": [
+    "sync_videos_by_motion()",
+    "estimate_offsets_robust()",
+    "compute_gcc_phat()",
+    "apply_video_offsets()",
+    "extract_motion_energy()",
+    "correlate_motion_signals()",
+    "compute_pairwise_offsets()",
+    "optimize_offsets()",
+    "generate_sync_indicators()",
+    "run_app()"
+  ]
+}
