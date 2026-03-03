@@ -75,6 +75,8 @@
             "pages": [
               "api/config",
               "api/utils",
+              "api/preprocess",
+              "api/sync-indicators",
               "api/ui"
             ]
           },
