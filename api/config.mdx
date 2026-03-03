@@ -1,0 +1,95 @@
+---
+title: "config.py"
+description: "Configuration settings for the video synchronization project"
+---
+
+## Overview
+
+The `config.py` module contains all configuration settings and directory paths used throughout the video synchronization project.
+
+## Configuration Variables
+
+### Synchronization Method
+
+<ParamField path="SYNC_METHOD" type="str" default='"visual"'>
+  Synchronization method to use. Options:
+  - `"visual"`: Motion-based synchronization
+  - `"audio"`: GCC-PHAT audio-based synchronization
+</ParamField>
+
+### Directory Paths
+
+<ParamField path="TEMP_BASE" type="str">
+  Base temporary directory for all processing files. Defaults to system temp directory + `/video_synchronization`.
+  
+  Automatically set using:
+  ```python
+  os.path.join(tempfile.gettempdir(), "video_synchronization")
+  ```
+</ParamField>
+
+<ParamField path="PROJECT_ROOT" type="str">
+  Absolute path to the project root directory (where `main.py` is located).
+  
+  Automatically set using:
+  ```python
+  os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+  ```
+</ParamField>
+
+<ParamField path="VIDEO_DIR" type="str">
+  Directory for raw uploaded video files.
+  
+  Path: `{TEMP_BASE}/raw`
+</ParamField>
+
+<ParamField path="OUTPUT_DIR" type="str">
+  Directory for synchronized output videos.
+  
+  Path: `{TEMP_BASE}/synced`
+</ParamField>
+
+<ParamField path="AUDIO_DIR" type="str">
+  Directory for extracted audio files (used in audio sync mode).
+  
+  Path: `{TEMP_BASE}/audio`
+</ParamField>
+
+<ParamField path="VISUAL_SYNC_OUTPUT_DIR" type="str">
+  Directory for visual sync debug output files.
+  
+  Path: `{TEMP_BASE}/visual_sync_debug`
+</ParamField>
+
+<ParamField path="RESULTS_DIR" type="str">
+  Directory for sync indicator images (persists across sessions).
+  
+  Path: `{PROJECT_ROOT}/results`
+</ParamField>
+
+## Directory Initialization
+
+All directories are automatically created on module import with `exist_ok=True`:
+
+```python
+os.makedirs(VIDEO_DIR, exist_ok=True)
+os.makedirs(OUTPUT_DIR, exist_ok=True)
+os.makedirs(AUDIO_DIR, exist_ok=True)
+os.makedirs(VISUAL_SYNC_OUTPUT_DIR, exist_ok=True)
+os.makedirs(RESULTS_DIR, exist_ok=True)
+```
+
+## Usage Example
+
+```python
+from src import config
+
+# Access configuration
+print(f"Sync method: {config.SYNC_METHOD}")
+print(f"Video directory: {config.VIDEO_DIR}")
+print(f"Output directory: {config.OUTPUT_DIR}")
+
+# Use paths in your code
+video_path = os.path.join(config.VIDEO_DIR, "camera1.mp4")
+output_path = os.path.join(config.OUTPUT_DIR, "camera1_synced.mp4")
+```

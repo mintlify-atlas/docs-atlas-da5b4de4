@@ -1,0 +1,174 @@
+---
+title: Evaluation Suite Overview
+description: Comprehensive testing framework for synchronization accuracy, confidence validation, and performance analysis
+---
+
+The evaluation suite is a fully script-driven, reproducible pipeline for assessing both audio (GCC-PHAT) and visual (motion-based) synchronization methods across multiple dimensions.
+
+## Purpose
+
+The evaluation suite enables quantitative analysis of:
+
+- **Accuracy**: How closely do estimated offsets match ground truth?
+- **Confidence Reliability**: Do confidence scores correlate with error magnitude?
+- **Cross-Method Agreement**: How consistently do audio and visual methods agree?
+- **Efficiency**: Runtime performance and resource usage characteristics
+- **Sensitivity**: How do different video characteristics (motion level, audio energy, length) affect performance?
+
+## Architecture
+
+The evaluation pipeline consists of four independent stages:
+
+<Steps>
+  <Step title="Offset Generation">
+    Generate synthetic test cases by applying known temporal shifts to original videos
+    
+    - Produces 24 test cases from 4 source videos × 6 offsets
+    - Creates ground truth metadata with sensitivity tags
+  </Step>
+  
+  <Step title="Batch Synchronization">
+    Run both audio and visual sync on every test case
+    
+    - 48 synchronization runs total (24 cases × 2 methods)
+    - Captures accuracy, confidence, runtime, and resource usage
+  </Step>
+  
+  <Step title="Metrics Computation">
+    Aggregate results into statistical summaries
+    
+    - MAE, RMSE, cross-method agreement
+    - Confidence validation (Pearson correlation)
+    - Efficiency and resource analysis
+  </Step>
+  
+  <Step title="Visualization">
+    Generate publication-ready plots
+    
+    - 8 plot types covering accuracy, confidence, efficiency
+    - Per-case diagnostics (motion signals, timelines)
+  </Step>
+</Steps>
+
+## Directory Structure
+
+```
+evaluation/
+├── originals/          # Place your 4 source videos here
+├── synthetic/          # Generated offset-shifted videos
+├── metadata/
+│   └── synthetic_metadata.csv
+├── results/
+│   └── results.csv
+├── metrics/
+│   └── metrics_summary.json
+├── plots/              # Publication-ready PNG plots
+│
+├── offset_generation.py
+├── run_batch.py
+├── compute_metrics.py
+└── visualize_results.py
+```
+
+## Key Features
+
+<CardGroup cols={2}>
+  <Card title="Ground Truth Validation" icon="bullseye">
+    Synthetic dataset with known offsets enables precise accuracy measurement without manual annotation
+  </Card>
+  
+  <Card title="Comprehensive Metrics" icon="chart-bar">
+    Tracks accuracy, confidence, efficiency, and resource usage across all test cases
+  </Card>
+  
+  <Card title="Reproducible" icon="arrows-rotate">
+    Fully scripted pipeline ensures consistent, repeatable results
+  </Card>
+  
+  <Card title="Publication-Ready" icon="file-chart-column">
+    High-DPI plots with regression analysis, boxplots, and per-case diagnostics
+  </Card>
+</CardGroup>
+
+## Sensitivity Tags
+
+Each test case is annotated with metadata to enable sensitivity analysis:
+
+| Tag | Description | Use Case |
+|-----|-------------|----------|
+| `motion_level` | Mean frame-to-frame pixel difference (0-1) | Assess visual sync performance on low-motion vs high-motion videos |
+| `audio_energy_level` | RMS energy of audio signal (0-1) | Assess audio sync performance on quiet vs loud recordings |
+| `video_length_sec` | Duration of the original video | Analyze runtime scaling with video length |
+
+<Note>
+Sensitivity tags are computed automatically during offset generation by sampling the first 10 seconds (audio) or 300 frames (motion) of each video.
+</Note>
+
+## Quick Start
+
+<CodeGroup>
+```bash Full Pipeline
+# 1. Place 4 source videos in evaluation/originals/
+
+# 2. Run the complete pipeline
+python -m evaluation.offset_generation
+python -m evaluation.run_batch
+python -m evaluation.compute_metrics
+python -m evaluation.visualize_results
+```
+
+```bash Individual Stages
+# Generate synthetic dataset only
+python -m evaluation.offset_generation
+
+# Re-compute metrics from existing results
+python -m evaluation.compute_metrics
+
+# Regenerate plots
+python -m evaluation.visualize_results
+```
+</CodeGroup>
+
+## Output Artifacts
+
+<AccordionGroup>
+  <Accordion title="synthetic_metadata.csv">
+    24-row CSV with ground truth offsets and sensitivity tags for each test case.
+    
+    **Columns**: `video_id`, `synthetic_file_path`, `true_offset_ms`, `video_length_sec`, `motion_level`, `audio_energy_level`
+  </Accordion>
+  
+  <Accordion title="results.csv">
+    48-row CSV with per-method synchronization results.
+    
+    **Columns**: `video_id`, `true_offset_ms`, `method_type`, `estimated_offset_ms`, `absolute_error_ms`, `confidence_score`, `runtime_seconds`, `peak_cpu_percent`, `peak_memory_mb`, plus sensitivity tags
+  </Accordion>
+  
+  <Accordion title="metrics_summary.json">
+    Structured JSON with aggregated statistics across five categories: `accuracy`, `cross_method_agreement`, `confidence_validation`, `efficiency`, `resource_usage`, `grouped_by_tag`.
+  </Accordion>
+  
+  <Accordion title="plots/ (8 PNG files + subdirectories)">
+    High-DPI (300 DPI) publication-ready visualizations covering all evaluation dimensions.
+  </Accordion>
+</AccordionGroup>
+
+<Info>
+All scripts use logging to stdout for progress tracking. Intermediate results are cached so you can re-run later stages without regenerating earlier artifacts.
+</Info>
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Workflow" href="/evaluation/workflow" icon="diagram-project">
+    Detailed walkthrough of each pipeline stage
+  </Card>
+  
+  <Card title="Metrics" href="/evaluation/metrics" icon="calculator">
+    Complete reference for all computed metrics
+  </Card>
+  
+  <Card title="Visualization" href="/evaluation/visualization" icon="chart-line">
+    Gallery and descriptions of all plot types
+  </Card>
+</CardGroup>

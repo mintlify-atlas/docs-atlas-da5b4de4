@@ -1,0 +1,236 @@
+---
+title: 'Synchronization Methods'
+description: 'Overview of audio and visual synchronization approaches for multi-camera video alignment'
+icon: 'waveform-lines'
+---
+
+## Overview
+
+The Multi-Camera Video Synchronization system offers two distinct approaches for aligning videos from different cameras:
+
+<CardGroup cols={2}>
+  <Card title="Audio Sync" icon="volume" href="/concepts/audio-sync">
+    High-precision alignment using GCC-PHAT cross-correlation on audio tracks
+  </Card>
+  <Card title="Visual Sync" icon="video" href="/concepts/visual-sync">
+    Motion-based alignment using frame difference correlation
+  </Card>
+</CardGroup>
+
+## Method Selection
+
+Choose your synchronization method based on your recording conditions:
+
+<Tabs>
+  <Tab title="Audio Sync">
+    ### When to Use Audio Sync
+    
+    <Check>Videos have audible audio tracks with shared sound events</Check>
+    <Check>High precision required (sub-millisecond accuracy)</Check>
+    <Check>Environment has ambient sound or speech</Check>
+    <Check>Cameras are in the same acoustic space</Check>
+    
+    ### Limitations
+    
+    <Warning>Requires audio tracks on all videos</Warning>
+    <Warning>May fail with completely silent videos</Warning>
+    <Warning>Sensitive to audio clipping or severe noise</Warning>
+  </Tab>
+  
+  <Tab title="Visual Sync">
+    ### When to Use Visual Sync
+    
+    <Check>Videos are silent or have no common audio</Check>
+    <Check>Motion patterns are shared across camera views</Check>
+    <Check>Cameras capture the same scene from different angles</Check>
+    <Check>Robustness to noisy environments needed</Check>
+    
+    ### Limitations
+    
+    <Warning>Requires visible motion in overlapping time periods</Warning>
+    <Warning>Less precise than audio (typically 30-100ms accuracy)</Warning>
+    <Warning>May struggle with completely static scenes</Warning>
+  </Tab>
+</Tabs>
+
+## Comparison
+
+| Feature | Audio (GCC-PHAT) | Visual (Motion) |
+|---------|------------------|------------------|
+| **Precision** | Sub-millisecond | 30-100ms |
+| **Speed** | Fast (FFT-based) | Moderate (frame processing) |
+| **Requirements** | Audio tracks | Visible motion |
+| **Robustness** | High (with clean audio) | High (with visible motion) |
+| **Silent Videos** | ❌ Not supported | ✅ Supported |
+
+## Pairwise + Global Optimization
+
+Both methods use a robust two-stage approach:
+
+<Steps>
+  <Step title="Pairwise Alignment">
+    Compute offsets between **all pairs** of videos, generating N(N-1)/2 measurements with confidence scores
+    
+    ```python
+    # For 3 videos: A, B, C
+    pairs = [(A, B), (A, C), (B, C)]
+    # Each pair yields: (offset, confidence)
+    ```
+  </Step>
+  
+  <Step title="Global Optimization">
+    Use weighted least-squares to find globally consistent offsets that best satisfy all pairwise constraints
+    
+    ```python
+    # Minimize: Σ w_ij * (offset_j - offset_i - d_ij)²
+    # where d_ij is measured offset, w_ij is confidence
+    ```
+  </Step>
+  
+  <Step title="Outlier Detection">
+    Flag inconsistent pairs where the optimized solution deviates significantly from measurements
+  </Step>
+</Steps>
+
+<Info>
+**Why Pairwise?** Using all pairs instead of a single reference video makes the system more robust when individual videos have degradation (noise, clipping, motion blur). If one video has issues, the other pairs compensate.
+</Info>
+
+## Configuration
+
+The synchronization method is configured in `src/config.py`:
+
+```python
+# src/config.py
+SYNC_METHOD = "audio"  # or "visual"
+```
+
+<Note>
+The sync method must be set **before starting the application**. It is not configurable from the web UI.
+</Note>
+
+## Technical Architecture
+
+Both methods follow this pipeline:
+
+```mermaid
+graph LR
+    A[Input Videos] --> B[Extract Features]
+    B --> C[Compute Pairwise Offsets]
+    C --> D[Global Optimization]
+    D --> E[Apply Offsets via FFmpeg]
+    E --> F[Synchronized Videos]
+```
+
+### Feature Extraction
+
+<Accordion title="Audio: Extract WAV tracks">
+  ```bash
+  ffmpeg -i video.mp4 -vn -acodec pcm_s16le -ar 44100 -ac 1 audio.wav
+  ```
+  
+  Converts video audio to mono 16-bit PCM WAV for processing.
+</Accordion>
+
+<Accordion title="Visual: Extract motion energy timeseries">
+  ```python
+  # Pseudo-code
+  for frame in video:
+      gray = convert_to_grayscale(frame)
+      diff = abs(gray - previous_gray)
+      energy = sum(diff > threshold) / pixels
+      motion_signal.append(energy)
+  ```
+  
+  Creates a 1D signal representing motion intensity over time.
+</Accordion>
+
+### Offset Computation
+
+Both methods use **cross-correlation** to measure time shifts:
+
+- **Audio**: GCC-PHAT in frequency domain (FFT-based)
+- **Visual**: Standard cross-correlation on motion signals
+
+See the individual method pages for detailed algorithms:
+- [Audio Sync Algorithm](/concepts/audio-sync)
+- [Visual Sync Algorithm](/concepts/visual-sync)
+
+### Confidence Scoring
+
+Each pairwise offset includes a confidence score (0.0 to 1.0):
+
+```python
+confidence = peak_magnitude / (noise_floor + epsilon)
+confidence = confidence / (confidence + 1.0)  # Normalize to [0, 1]
+```
+
+<Tip>
+Pairs with confidence < 0.3 are flagged with warnings. The global optimization uses confidence as weights, giving less influence to uncertain measurements.
+</Tip>
+
+## Performance Characteristics
+
+<AccordionGroup>
+  <Accordion title="Computational Complexity">
+    - **Pairwise computation**: O(N²) where N = number of videos
+    - **Per-pair correlation**: O(M log M) where M = signal length (FFT-based)
+    - **Optimization**: O(N) iterations, typically converges in `<10` steps
+  </Accordion>
+  
+  <Accordion title="Memory Usage">
+    - **Audio**: Loads all WAV files into memory (~10MB per minute of mono audio)
+    - **Visual**: Processes video frame-by-frame (memory-efficient)
+    - **Peak usage**: Typically 200-500MB for 4 videos, 5 minutes each
+  </Accordion>
+  
+  <Accordion title="Typical Runtime">
+    For 4 videos, 5 minutes each:
+    - **Audio**: 5-15 seconds (extraction: 3-5s, sync: 2-10s)
+    - **Visual**: 30-90 seconds (motion extraction: 20-60s, sync: 10-30s)
+  </Accordion>
+</AccordionGroup>
+
+## Error Handling
+
+The system includes multiple robustness features:
+
+<CodeGroup>
+```python audio_sync.py
+# Low confidence warning
+if confidence < 0.3:
+    logger.warning("Low confidence (%.2f) - sync may be unreliable", confidence)
+
+# Boundary check
+if abs(offset_seconds) > max_offset_sec * 0.9:
+    logger.warning("Offset near search boundary - may be truncated")
+```
+
+```python optimize_offsets
+# Weighted least-squares with outlier-robust loss
+result = least_squares(
+    residuals, 
+    x0, 
+    loss='soft_l1',  # Robust to outliers
+    f_scale=0.1
+)
+```
+</CodeGroup>
+
+<Warning>
+**Manual Review Recommended**: Always preview synchronized videos using the built-in multi-video player before exporting. Automated sync can fail in edge cases (e.g., no shared motion/audio, extreme camera angles).
+</Warning>
+
+## Next Steps
+
+<CardGroup cols={3}>
+  <Card title="Audio Sync Details" icon="microphone" href="/concepts/audio-sync">
+    Deep dive into GCC-PHAT algorithm
+  </Card>
+  <Card title="Visual Sync Details" icon="eye" href="/concepts/visual-sync">
+    Motion detection and correlation
+  </Card>
+  <Card title="Offset Semantics" icon="clock" href="/concepts/offset-semantics">
+    Understand positive/negative offsets
+  </Card>
+</CardGroup>

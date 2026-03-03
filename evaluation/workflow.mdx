@@ -1,0 +1,453 @@
+---
+title: Evaluation Workflow
+description: Step-by-step guide to running the complete evaluation pipeline
+---
+
+The evaluation suite runs in four independent stages. Each stage produces artifacts used by subsequent stages, but you can re-run later stages without regenerating earlier outputs.
+
+## Prerequisites
+
+<Card title="Source Videos" icon="video">
+  Place **4 original videos** (`.mp4`, `.mov`, or `.avi`) in `evaluation/originals/`.
+  
+  - Videos should be at least 10 seconds long
+  - At least one video should contain audio for audio sync evaluation
+  - Varied motion levels and audio characteristics enable better sensitivity analysis
+</Card>
+
+<Warning>
+Ensure FFmpeg is installed and accessible in your system PATH. The pipeline uses `ffmpeg` and `ffprobe` for video manipulation and metadata extraction.
+</Warning>
+
+---
+
+## Stage 1: Offset Generation
+
+Generate synthetic test cases by applying known temporal shifts to each original video.
+
+### Command
+
+```bash
+python -m evaluation.offset_generation
+```
+
+### What It Does
+
+For each original video and each offset in the offset list `[-1000, -500, -100, +100, +500, +1000]` ms:
+
+<Tabs>
+  <Tab title="Positive Offset (Padding)">
+    Prepends black frames and silent audio to simulate a delayed start.
+    
+    **FFmpeg Strategy**:
+    - Uses `color` and `aevalsrc` filters to generate black video + silence
+    - Concatenates the padding with the original using `filter_complex`
+    - Example: `+500ms` → prepend 0.5 seconds of black/silence
+  </Tab>
+  
+  <Tab title="Negative Offset (Trimming)">
+    Trims frames from the start to simulate an early start.
+    
+    **FFmpeg Strategy**:
+    - Uses `-ss` to seek forward before reading input
+    - Example: `-500ms` → skip first 0.5 seconds
+  </Tab>
+</Tabs>
+
+### Sensitivity Tag Computation
+
+For each original video, the script computes three metadata tags:
+
+<Steps>
+  <Step title="Video Duration">
+    Uses `ffprobe` to extract total duration in seconds.
+  </Step>
+  
+  <Step title="Motion Level">
+    Samples the first 300 frames, computes mean frame-to-frame pixel difference, normalized to [0, 1].
+    
+    - Low motion (< 0.05): Static shots, minimal movement
+    - High motion (> 0.2): Fast-paced action, camera motion
+  </Step>
+  
+  <Step title="Audio Energy Level">
+    Extracts the first 10 seconds of audio, computes RMS energy, normalized to [0, 1] (capped at typical speech RMS ~0.15).
+    
+    - Low energy (< 0.25): Quiet ambient sound
+    - High energy (> 0.75): Loud speech, music, or effects
+  </Step>
+</Steps>
+
+### Output
+
+<CodeGroup>
+```csv synthetic_metadata.csv
+video_id,synthetic_file_path,true_offset_ms,video_length_sec,motion_level,audio_energy_level
+video_a,evaluation/synthetic/video_a_offset_-1000ms.mp4,-1000,45.2,0.123456,0.567890
+video_a,evaluation/synthetic/video_a_offset_-500ms.mp4,-500,45.2,0.123456,0.567890
+video_a,evaluation/synthetic/video_a_offset_-100ms.mp4,-100,45.2,0.123456,0.567890
+video_a,evaluation/synthetic/video_a_offset_+100ms.mp4,100,45.2,0.123456,0.567890
+video_a,evaluation/synthetic/video_a_offset_+500ms.mp4,500,45.2,0.123456,0.567890
+video_a,evaluation/synthetic/video_a_offset_+1000ms.mp4,1000,45.2,0.123456,0.567890
+# ... 18 more rows (3 additional videos × 6 offsets)
+```
+
+```bash Console Output
+INFO: Found 4 original videos in evaluation/originals
+INFO: Offsets (ms): [-1000, -500, -100, 100, 500, 1000]
+INFO: Computing sensitivity tags for video_a.mp4 ...
+INFO:   duration=45.2s  motion=0.1235  audio_energy=0.5679
+INFO:   Generating video_a_offset_-1000ms.mp4 (offset=-1000ms) ...
+INFO:   Generating video_a_offset_-500ms.mp4 (offset=-500ms) ...
+# ...
+INFO: Wrote 24 entries to evaluation/metadata/synthetic_metadata.csv
+INFO: Synthetic dataset generation complete.
+```
+</CodeGroup>
+
+<Info>
+This stage takes ~2-5 minutes per video depending on length and encoding speed. The `ultrafast` preset is used to prioritize speed over compression.
+</Info>
+
+---
+
+## Stage 2: Batch Synchronization
+
+Run both audio (GCC-PHAT) and visual (motion-based) synchronization on every synthetic test case.
+
+### Command
+
+```bash
+python -m evaluation.run_batch
+```
+
+### What It Does
+
+For each row in `synthetic_metadata.csv`:
+
+<Steps>
+  <Step title="Load Test Case">
+    - Locate the original video in `evaluation/originals/`
+    - Load the corresponding synthetic video from the metadata CSV
+  </Step>
+  
+  <Step title="Run Audio Sync">
+    1. Extract audio from both videos using `src.preprocess.extract_audio_from_videos`
+    2. Compute GCC-PHAT cross-correlation using `src.audio_sync.estimate_offsets_robust`
+    3. Extract peak confidence score from the cross-correlation function
+    4. Measure runtime and peak CPU/memory usage via `ResourceMonitor`
+  </Step>
+  
+  <Step title="Run Visual Sync">
+    1. Extract motion energy timeseries from both videos
+    2. Compute cross-correlation using `src.visual_sync.sync_videos_by_motion`
+    3. Extract peak confidence score from motion correlation
+    4. Save motion signals to `diagnostics/*.npz` for later visualization
+    5. Measure runtime and peak CPU/memory usage
+  </Step>
+  
+  <Step title="Record Results">
+    Append two rows to `results.csv` (one for audio, one for visual) with:
+    - `estimated_offset_ms`: Synchronization algorithm's estimate
+    - `absolute_error_ms`: `|estimated_offset_ms - true_offset_ms|`
+    - `confidence_score`: Peak correlation value
+    - `runtime_seconds`: Total processing time
+    - `peak_cpu_percent`, `peak_memory_mb`: Resource usage
+  </Step>
+</Steps>
+
+### Resource Monitoring
+
+The `ResourceMonitor` context manager samples CPU and memory usage every 200ms in a background thread:
+
+```python evaluation/run_batch.py
+with ResourceMonitor() as monitor:
+    t0 = time.time()
+    # ... run synchronization ...
+    runtime = time.time() - t0
+
+print(f"Peak CPU: {monitor.peak_cpu_percent}%")
+print(f"Peak Memory: {monitor.peak_memory_mb} MB")
+```
+
+### Output
+
+<CodeGroup>
+```csv results.csv (48 rows total)
+video_id,true_offset_ms,method_type,estimated_offset_ms,absolute_error_ms,confidence_score,runtime_seconds,peak_cpu_percent,peak_memory_mb,video_length_sec,motion_level,audio_energy_level
+video_a,-1000,audio,-998.5,1.5,0.9234,3.421,45.2,312.4,45.2,0.123456,0.567890
+video_a,-1000,visual,-1003.2,3.2,0.8765,5.123,38.1,256.7,45.2,0.123456,0.567890
+video_a,-500,audio,-501.1,1.1,0.9456,3.389,44.8,308.2,45.2,0.123456,0.567890
+video_a,-500,visual,-497.8,2.2,0.8912,5.034,37.9,253.1,45.2,0.123456,0.567890
+# ... 44 more rows
+```
+
+```bash Console Output
+INFO: Starting batch synchronization: 24 test cases × 2 methods
+INFO: [1/24] video_a | offset=-1000ms
+INFO:   Running audio sync ...
+INFO:     Audio: est=-998.5ms  err=1.5ms  conf=0.923  time=3.42s  cpu=45.2%  mem=312.4MB
+INFO:   Running visual sync ...
+INFO:     Visual: est=-1003.2ms  err=3.2ms  conf=0.877  time=5.12s  cpu=38.1%  mem=256.7MB
+# ...
+INFO: Wrote 48 result rows to evaluation/results/results.csv
+INFO: Batch synchronization complete.
+```
+</CodeGroup>
+
+<Note>
+This stage takes ~5-10 minutes per test case depending on video length. The total runtime for 24 cases is typically 2-4 hours.
+</Note>
+
+---
+
+## Stage 3: Metrics Computation
+
+Aggregate results into statistical summaries across five categories.
+
+### Command
+
+```bash
+python -m evaluation.compute_metrics
+```
+
+### What It Does
+
+<Tabs>
+  <Tab title="Accuracy Metrics">
+    Per-method and per-offset analysis of synchronization error:
+    
+    - **MAE** (Mean Absolute Error)
+    - **RMSE** (Root Mean Square Error)
+    - **Median Error**
+    - **Max Error**
+    - **Per-Offset MAE**: Breakdown by each of the 6 offset magnitudes
+  </Tab>
+  
+  <Tab title="Cross-Method Agreement">
+    How consistently do audio and visual methods agree?
+    
+    - Mean and median `|audio_estimate - visual_estimate|`
+    - Percentage of cases within 100ms agreement threshold
+  </Tab>
+  
+  <Tab title="Confidence Validation">
+    Does confidence score reliably predict error magnitude?
+    
+    - **Pearson correlation** between confidence and error
+    - MAE before and after filtering out bottom 20% confidence cases
+  </Tab>
+  
+  <Tab title="Efficiency">
+    Runtime performance analysis:
+    
+    - Mean, median, and total runtime per method
+    - Runtime per video-minute (normalized for video length)
+  </Tab>
+  
+  <Tab title="Resource Usage">
+    CPU and memory consumption:
+    
+    - Mean and max peak CPU%
+    - Mean and max peak memory (MB)
+  </Tab>
+  
+  <Tab title="Grouped (Sensitivity)">
+    Breakdown by sensitivity tags (motion level, audio energy, video length):
+    
+    - Each tag is binned into categories (e.g., low/medium/high)
+    - MAE and RMSE computed per category and method
+  </Tab>
+</Tabs>
+
+### Output
+
+<CodeGroup>
+```json metrics_summary.json
+{
+  "accuracy": {
+    "audio": {
+      "mae_ms": 12.34,
+      "rmse_ms": 15.67,
+      "median_error_ms": 10.5,
+      "max_error_ms": 45.2,
+      "count": 24,
+      "mae_per_offset_ms": {
+        "-1000": 8.2,
+        "-500": 11.3,
+        "-100": 15.7,
+        "100": 14.2,
+        "500": 10.8,
+        "1000": 9.1
+      }
+    },
+    "visual": { /* ... */ }
+  },
+  "cross_method_agreement": {
+    "mean_audio_video_diff_ms": 23.45,
+    "median_audio_video_diff_ms": 18.2,
+    "pct_within_threshold": 87.5,
+    "threshold_ms": 100.0,
+    "n_pairs": 24
+  },
+  "confidence_validation": { /* ... */ },
+  "efficiency": { /* ... */ },
+  "resource_usage": { /* ... */ },
+  "grouped_by_tag": { /* ... */ }
+}
+```
+
+```bash Console Output
+======================================================================
+  EVALUATION METRICS SUMMARY
+======================================================================
+
+── Accuracy ───────────────────────────────────────────
+  [AUDIO]
+    MAE:    12.34 ms
+    RMSE:   15.67 ms
+    Median: 10.50 ms
+    Max:    45.20 ms
+    Count:  24
+    Per-offset MAE:
+      -1000 ms → 8.20 ms error
+       -500 ms → 11.30 ms error
+       -100 ms → 15.70 ms error
+        100 ms → 14.20 ms error
+        500 ms → 10.80 ms error
+       1000 ms → 9.10 ms error
+# ...
+```
+</CodeGroup>
+
+<Info>
+The summary table is printed to the console for quick reference. The full structured metrics are available in `metrics_summary.json` for programmatic access.
+</Info>
+
+---
+
+## Stage 4: Visualization
+
+Generate 8 types of publication-ready plots from the results.
+
+### Command
+
+```bash
+python -m evaluation.visualize_results
+```
+
+### What It Does
+
+Reads `results.csv` and produces high-DPI (300 DPI) PNG files in `evaluation/plots/`:
+
+<CardGroup cols={2}>
+  <Card title="Error vs Offset" icon="chart-column">
+    Grouped bar chart of MAE by offset magnitude and method
+  </Card>
+  
+  <Card title="Confidence vs Error" icon="chart-scatter">
+    Scatter plot with regression lines showing confidence reliability
+  </Card>
+  
+  <Card title="Audio-Video Diff Histogram" icon="chart-simple">
+    Distribution of cross-method estimate differences
+  </Card>
+  
+  <Card title="Runtime Comparison" icon="clock">
+    Bar chart of mean runtime by method
+  </Card>
+  
+  <Card title="Error Distribution" icon="chart-box">
+    Boxplot of error by method and offset with overlaid scatter points
+  </Card>
+  
+  <Card title="Resource Usage" icon="gauge">
+    Dual bar chart of peak CPU and memory by method
+  </Card>
+  
+  <Card title="Motion Before/After" icon="wave-square">
+    Per-case overlay of motion signals before and after alignment
+  </Card>
+  
+  <Card title="Sync Timelines" icon="timeline">
+    Per-case timeline diagrams with offset arrows (pad/trim)
+  </Card>
+</CardGroup>
+
+### Output
+
+```bash
+evaluation/plots/
+├── error_vs_offset.png
+├── confidence_vs_error.png
+├── audio_video_diff_histogram.png
+├── runtime_comparison.png
+├── error_distribution_boxplot.png
+├── resource_usage.png
+├── before_after/
+│   ├── video_a_offset-1000.png
+│   ├── video_a_offset-500.png
+│   └── ... (24 files total)
+└── timelines/
+    ├── video_a_offset-1000.png
+    ├── video_a_offset-500.png
+    └── ... (24 files total)
+```
+
+<Note>
+All plots use a clean, publication-ready style with consistent colors (blue for audio, orange for visual) and disabled top/right spines for a modern look.
+</Note>
+
+---
+
+## Troubleshooting
+
+<AccordionGroup>
+  <Accordion title="FFmpeg errors during offset generation">
+    **Symptom**: `FileNotFoundError: [Errno 2] No such file or directory: 'ffmpeg'`
+    
+    **Solution**: Install FFmpeg and ensure it's in your system PATH:
+    - **macOS**: `brew install ffmpeg`
+    - **Windows**: Download from [ffmpeg.org](https://ffmpeg.org/download.html) and add to PATH
+    - **Linux**: `sudo apt install ffmpeg`
+  </Accordion>
+  
+  <Accordion title="Audio sync fails for some videos">
+    **Symptom**: `RuntimeError: Original video has no audio stream`
+    
+    **Solution**: Audio sync requires both videos to have audio tracks. Either:
+    - Use videos with audio for all source files, or
+    - Skip audio-less videos (they'll be omitted from audio method results)
+  </Accordion>
+  
+  <Accordion title="Out of memory during batch run">
+    **Symptom**: `MemoryError` or system slowdown during `run_batch.py`
+    
+    **Solution**: The batch runner processes videos sequentially and cleans up temp files after each case. If memory usage is still high:
+    - Close other applications
+    - Reduce the number of source videos
+    - Process videos in smaller batches by editing the metadata CSV
+  </Accordion>
+  
+  <Accordion title="Plots missing or empty">
+    **Symptom**: Some plots are skipped or show no data
+    
+    **Solution**:
+    - **before_after plots**: Require diagnostics .npz files from `run_batch.py`. Re-run batch sync if missing.
+    - **Resource usage plot**: Requires `peak_cpu_percent` and `peak_memory_mb` columns in results.csv. Re-run batch sync with the latest version.
+  </Accordion>
+</AccordionGroup>
+
+---
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Metrics Reference" href="/evaluation/metrics" icon="book">
+    Complete documentation of all computed metrics
+  </Card>
+  
+  <Card title="Visualization Gallery" href="/evaluation/visualization" icon="images">
+    Detailed descriptions and examples of all plot types
+  </Card>
+</CardGroup>

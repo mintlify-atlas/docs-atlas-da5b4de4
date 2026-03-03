@@ -1,0 +1,338 @@
+---
+title: Installation
+description: Set up your environment for multi-camera video synchronization
+---
+
+## Prerequisites
+
+Before installing the video synchronization tool, ensure you have the following prerequisites:
+
+<AccordionGroup>
+  <Accordion title="Python 3.11+" icon="python" defaultOpen>
+    This project requires **Python 3.11 or higher** due to dependencies in `scipy` and `pandas`.
+    
+    **Check your Python version:**
+    ```bash
+    python --version
+    # or
+    python3 --version
+    ```
+    
+    **Expected output:**
+    ```
+    Python 3.12.0
+    ```
+    
+    <Note>
+      The project was developed and tested on **Python 3.12**. If you need to install or upgrade Python, visit [python.org](https://www.python.org/downloads/).
+    </Note>
+  </Accordion>
+
+  <Accordion title="FFmpeg" icon="film">
+    **FFmpeg** is required for audio extraction and video manipulation. It must be accessible in your system PATH.
+    
+    **Verify FFmpeg installation:**
+    ```bash
+    ffmpeg -version
+    ```
+    
+    **Expected output:**
+    ```
+    ffmpeg version 6.0 Copyright (c) 2000-2023 the FFmpeg developers
+    ...
+    ```
+    
+    <Tabs>
+      <Tab title="macOS">
+        Install via Homebrew:
+        ```bash
+        brew install ffmpeg
+        ```
+      </Tab>
+      
+      <Tab title="Windows">
+        1. Download from [ffmpeg.org/download.html](https://ffmpeg.org/download.html)
+        2. Extract to a folder (e.g., `C:\ffmpeg`)
+        3. Add the `bin` folder to your System PATH:
+           - Search for "Environment Variables" in Start Menu
+           - Edit "Path" under System Variables
+           - Add `C:\ffmpeg\bin`
+        4. Restart your terminal
+      </Tab>
+      
+      <Tab title="Linux">
+        **Ubuntu/Debian:**
+        ```bash
+        sudo apt update
+        sudo apt install ffmpeg
+        ```
+        
+        **Fedora:**
+        ```bash
+        sudo dnf install ffmpeg
+        ```
+        
+        **Arch Linux:**
+        ```bash
+        sudo pacman -S ffmpeg
+        ```
+      </Tab>
+    </Tabs>
+    
+    <Warning>
+      If FFmpeg is not in your PATH, the application will fail during audio extraction and video synchronization.
+    </Warning>
+  </Accordion>
+</AccordionGroup>
+
+## Installation Steps
+
+<Steps>
+  <Step title="Clone the Repository">
+    Download the project source code:
+    
+    ```bash
+    git clone <repo-url>
+    cd video_synchronization
+    ```
+    
+    <Note>
+      Replace `<repo-url>` with the actual repository URL.
+    </Note>
+  </Step>
+
+  <Step title="Create Virtual Environment">
+    Create an isolated Python environment for the project:
+    
+    <Tabs>
+      <Tab title="macOS/Linux">
+        ```bash
+        python -m venv venv
+        source venv/bin/activate
+        ```
+        
+        You should see `(venv)` prefix in your terminal prompt.
+      </Tab>
+      
+      <Tab title="Windows">
+        ```bash
+        python -m venv venv
+        venv\Scripts\activate
+        ```
+        
+        You should see `(venv)` prefix in your command prompt.
+      </Tab>
+    </Tabs>
+    
+    <Tip>
+      Using a virtual environment keeps project dependencies isolated from your system Python installation.
+    </Tip>
+  </Step>
+
+  <Step title="Install Dependencies">
+    Install all required Python packages:
+    
+    ```bash
+    pip install -r requirements.txt
+    ```
+    
+    **Required packages** (from `requirements.txt`):
+    ```txt
+    flask
+    opencv-python
+    numpy
+    scipy
+    matplotlib
+    tqdm
+    pandas
+    psutil
+    ```
+    
+    <AccordionGroup>
+      <Accordion title="What each package does">
+        - **flask**: Web UI framework for the synchronization wizard
+        - **opencv-python**: Video frame extraction and motion analysis
+        - **numpy**: Numerical operations and array processing
+        - **scipy**: Signal processing, FFT, and optimization algorithms
+        - **matplotlib**: Visualization of motion signals and sync indicators
+        - **tqdm**: Progress bars for long-running operations
+        - **pandas**: Data handling in the evaluation suite
+        - **psutil**: Resource monitoring (CPU, memory usage)
+      </Accordion>
+    </AccordionGroup>
+    
+    **Installation time:** Approximately 2-5 minutes depending on your internet connection.
+  </Step>
+
+  <Step title="Verify Installation">
+    Test that everything is installed correctly:
+    
+    ```bash
+    python -c "import cv2, scipy, flask, numpy; print('All dependencies installed successfully!')"
+    ```
+    
+    **Expected output:**
+    ```
+    All dependencies installed successfully!
+    ```
+    
+    <Check>
+      If you see this message, your installation is complete!
+    </Check>
+  </Step>
+</Steps>
+
+## Project Structure
+
+After installation, your project directory should look like this:
+
+```
+video_synchronization/
+├── main.py                  # Application entry point
+├── requirements.txt         # Python dependencies
+├── src/
+│   ├── config.py           # Configuration settings
+│   ├── ui.py               # Flask web interface
+│   ├── visual_sync.py      # Motion-based synchronization
+│   ├── audio_sync.py       # Audio-based synchronization
+│   ├── video_sync.py       # Video offset application
+│   ├── sync_indicators.py  # Visual sync indicators
+│   ├── preprocess.py       # Audio extraction utilities
+│   └── utils.py            # Helper functions
+├── evaluation/             # Evaluation suite (optional)
+│   ├── offset_generation.py
+│   ├── run_batch.py
+│   ├── compute_metrics.py
+│   └── visualize_results.py
+└── logs/                   # Application logs (auto-created)
+```
+
+<Info>
+  The `evaluation/` directory is optional and only needed if you want to assess synchronization accuracy on synthetic test data.
+</Info>
+
+## Configuration
+
+The synchronization method is configured in `src/config.py`:
+
+```python src/config.py
+# Sync method: "visual" (motion-based) or "audio" (GCC-PHAT)
+SYNC_METHOD = "visual"
+
+# Directories (uses system temp directory)
+TEMP_BASE = os.path.join(tempfile.gettempdir(), "video_synchronization")
+VIDEO_DIR = os.path.join(TEMP_BASE, "raw")
+OUTPUT_DIR = os.path.join(TEMP_BASE, "synced")
+AUDIO_DIR = os.path.join(TEMP_BASE, "audio")
+```
+
+<CardGroup cols={2}>
+  <Card title="Visual Sync" icon="eye">
+    **Best for:**
+    - Silent videos
+    - Noisy environments
+    - Different camera angles
+    
+    ```python
+    SYNC_METHOD = "visual"
+    ```
+  </Card>
+  
+  <Card title="Audio Sync" icon="volume-high">
+    **Best for:**
+    - Videos with clear audio
+    - High-precision alignment
+    - Similar audio across all cameras
+    
+    ```python
+    SYNC_METHOD = "audio"
+    ```
+  </Card>
+</CardGroup>
+
+<Warning>
+  You must **restart the application** after changing `SYNC_METHOD` in `src/config.py`. The sync method cannot be changed from the web UI.
+</Warning>
+
+## Troubleshooting
+
+<AccordionGroup>
+  <Accordion title="FFmpeg not found error" icon="triangle-exclamation">
+    **Error message:**
+    ```
+    FileNotFoundError: FFmpeg not found in system PATH
+    ```
+    
+    **Solution:**
+    1. Verify FFmpeg installation: `ffmpeg -version`
+    2. If not installed, follow the [FFmpeg installation steps](#prerequisites)
+    3. Restart your terminal after installation
+    4. Verify it's in PATH: `which ffmpeg` (macOS/Linux) or `where ffmpeg` (Windows)
+  </Accordion>
+  
+  <Accordion title="Python version too old" icon="triangle-exclamation">
+    **Error message:**
+    ```
+    ERROR: Package requires a different Python: 3.10.0 not in '>=3.11'
+    ```
+    
+    **Solution:**
+    1. Install Python 3.11 or higher from [python.org](https://python.org)
+    2. Create a new virtual environment with the correct version:
+       ```bash
+       python3.11 -m venv venv
+       source venv/bin/activate
+       pip install -r requirements.txt
+       ```
+  </Accordion>
+  
+  <Accordion title="OpenCV import error" icon="triangle-exclamation">
+    **Error message:**
+    ```
+    ImportError: libGL.so.1: cannot open shared object file
+    ```
+    
+    **Solution (Linux only):**
+    ```bash
+    sudo apt-get update
+    sudo apt-get install libgl1-mesa-glx
+    ```
+  </Accordion>
+  
+  <Accordion title="Permission denied on macOS" icon="triangle-exclamation">
+    **Error message:**
+    ```
+    PermissionError: [Errno 13] Permission denied: '/var/folders/...'
+    ```
+    
+    **Solution:**
+    The app uses your system's temp directory. If you encounter permissions issues, modify `src/config.py`:
+    ```python
+    TEMP_BASE = os.path.expanduser("~/video_sync_temp")
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card
+    title="Quick Start"
+    icon="rocket"
+    href="/quickstart"
+  >
+    Learn how to synchronize your first set of videos
+  </Card>
+  
+  <Card
+    title="Configuration"
+    icon="gear"
+    href="/guides/configuration"
+  >
+    Customize sync parameters and processing options
+  </Card>
+</CardGroup>
+
+<Tip>
+  Installation complete! Run `python main.py` to start the web interface.
+</Tip>

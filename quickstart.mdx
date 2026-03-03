@@ -1,80 +1,245 @@
 ---
-title: "Quickstart"
-description: "Start building awesome documentation in minutes"
+title: Quick start
+description: Get your first set of videos synchronized in under 5 minutes
 ---
 
-## Get started in three steps
+This guide will walk you through synchronizing your first set of multi-camera videos using the Flask web UI.
 
-Get your documentation site running locally and make your first customization.
+## Prerequisites
 
-### Step 1: Set up your local environment
+Before you begin, make sure you have:
+- Python 3.11+ installed
+- FFmpeg installed and in your system PATH
+- Completed the [installation](/installation) steps
+- At least 2 video files to synchronize (`.mp4`, `.mov`, or `.avi`)
 
-<AccordionGroup>
-  <Accordion icon="copy" title="Clone your docs locally">
-    During the onboarding process, you created a GitHub repository with your docs content if you didn't already have one. You can find a link to this repository in your [dashboard](https://dashboard.mintlify.com).
+## Choose Your Sync Method
+
+The application supports two synchronization methods. You must choose one **before starting the application** by editing `src/config.py`:
+
+<Tabs>
+  <Tab title="Visual (Motion)">
+    ```python src/config.py
+    SYNC_METHOD = "visual"
+    ```
     
-    To clone the repository locally so that you can make and preview changes to your docs, follow the [Cloning a repository](https://docs.github.com/en/repositories/creating-and-managing-repositories/cloning-a-repository) guide in the GitHub docs.
-  </Accordion>
-  <Accordion icon="rectangle-terminal" title="Start the preview server">
-    1. Install the Mintlify CLI: `npm i -g mint`
-    2. Navigate to your docs directory and run: `mint dev`
-    3. Open `http://localhost:3000` to see your docs live!
+    **Best for:**
+    - Silent videos or poor audio quality
+    - Videos with significant motion/activity
+    - Noisy recording environments
     
-    <Tip>Your preview updates automatically as you edit files.</Tip>
-  </Accordion>
-</AccordionGroup>
-
-### Step 2: Deploy your changes
-
-<AccordionGroup>
-  <Accordion icon="github" title="Install our GitHub app">
-    Install the Mintlify GitHub app from your [dashboard](https://dashboard.mintlify.com/settings/organization/github-app).
+    **How it works:** Extracts motion energy from video frames and correlates motion patterns across cameras.
+  </Tab>
+  
+  <Tab title="Audio (GCC-PHAT)">
+    ```python src/config.py
+    SYNC_METHOD = "audio"
+    ```
     
-    Our GitHub app automatically deploys your changes to your docs site, so you don't need to manage deployments yourself.
-</Accordion>
-<Accordion icon="palette" title="Update your site name and colors">
-    For a first change, let's update the name and colors of your docs site.
+    **Best for:**
+    - Videos with clear audio tracks
+    - High-precision synchronization (sub-millisecond accuracy)
+    - Common audio sources across all cameras
+    
+    **How it works:** Uses Generalized Cross-Correlation with Phase Transform on audio tracks for high-precision alignment.
+  </Tab>
+</Tabs>
 
-    1. Open `docs.json` in your editor.
-    2. Change the `"name"` field to your project name.
-    3. Update the `"colors"` to match your brand.
-    4. Save and see your changes instantly at `http://localhost:3000`.
+<Info>
+The sync method cannot be changed from the UI — you must set it in `src/config.py` before starting the application.
+</Info>
 
-    <Tip>Try changing the primary color to see an immediate difference!</Tip>
-  </Accordion>
-</AccordionGroup>
+## Synchronize Your Videos
 
-### Step 3: Go live
+<Steps>
+  <Step title="Start the application">
+    From the project root directory, run:
+    
+    ```bash
+    python main.py
+    ```
+    
+    You should see output indicating the Flask server is running:
+    
+    ```
+    * Running on http://127.0.0.1:5050
+    ```
+  </Step>
+  
+  <Step title="Access the web UI">
+    Open your browser and navigate to:
+    
+    ```
+    http://127.0.0.1:5050
+    ```
+    
+    You'll see a multi-step wizard interface.
+  </Step>
+  
+  <Step title="Upload your videos">
+    1. Click the upload area or drag and drop your video files
+    2. Select 2 or more videos (`.mp4`, `.mov`, or `.avi` formats)
+    3. Wait for the uploads to complete
+    
+    Files are staged in a temporary directory (`/tmp/video_synchronization/raw/`).
+  </Step>
+  
+  <Step title="Run synchronization">
+    1. Click the **Synchronize** button
+    2. The system will process your videos using the configured sync method
+    3. Wait for processing to complete (time depends on video length and count)
+    
+    You'll see real-time logs showing the progress.
+  </Step>
+  
+  <Step title="Review the results">
+    Once sync completes, you'll see:
+    - A multi-video preview player
+    - Universal seek bar controlling all videos simultaneously
+    - Audio master toggle (only one video plays audio at a time)
+    - Computed time offsets for each video
+    - Confidence scores for the alignment
+    
+    Use the preview to verify that the videos are properly synchronized.
+  </Step>
+  
+  <Step title="Export synchronized videos">
+    Click the **Download** button to export all synchronized videos as a ZIP archive.
+    
+    The output files will have `_synced` appended to their names and will be:
+    - Time-aligned to a common reference frame
+    - Padded to the same duration (with black frames and silence)
+    - Re-encoded with FFmpeg for compatibility
+  </Step>
+</Steps>
 
-<Accordion icon="rocket" title="Publish your docs">
-  1. Commit and push your changes.
-  2. Your docs will update and be live in moments!
-</Accordion>
+## Understanding the Output
 
-## Next steps
+### Time Offsets
 
-Now that you have your docs running, explore these key features:
+The system displays the computed time offset for each video:
+
+<ParamField path="offset" type="float">
+  - **Positive offset** (`+2.5s`): Video starts 2.5 seconds **after** the reference — black frames/silence added at the beginning
+  - **Negative offset** (`-1.2s`): Video starts 1.2 seconds **before** the reference — first 1.2 seconds trimmed
+  - **Zero offset** (`0.0s`): Video is the reference timeline
+</ParamField>
+
+### Confidence Scores
+
+Each sync has a confidence score between 0.0 and 1.0:
+
+| Score | Interpretation |
+|-------|----------------|
+| `> 0.7` | High confidence — reliable sync |
+| `0.3 - 0.7` | Medium confidence — verify in preview |
+| `< 0.3` | Low confidence — may be incorrect |
+
+<Warning>
+If you see confidence scores below 0.3, review the synchronized videos carefully. Consider:
+- Switching sync methods (audio ↔ visual)
+- Checking if videos actually overlap in time
+- Ensuring videos have sufficient motion or audio content
+</Warning>
+
+## Example Session
+
+Here's what a typical sync session looks like:
+
+```bash
+# 1. Set sync method
+$ vim src/config.py  # Set SYNC_METHOD = "visual"
+
+# 2. Start application
+$ python main.py
+* Running on http://127.0.0.1:5050
+
+# 3. Open browser to http://127.0.0.1:5050
+# 4. Upload 3 videos: cam1.mp4, cam2.mp4, cam3.mp4
+# 5. Click Synchronize
+
+# Console output:
+Starting Visual (Motion) Synchronization
+Step 1: Extracting motion energy from 3 videos...
+  Processing video: cam1.mp4
+  Completed motion extraction: 9000 frames processed
+  Processing video: cam2.mp4
+  Completed motion extraction: 8950 frames processed
+  Processing video: cam3.mp4
+  Completed motion extraction: 9020 frames processed
+
+Step 2: Computing pairwise correlations...
+  cam1.mp4 <-> cam2.mp4: offset=+1.2s, conf=0.85
+  cam1.mp4 <-> cam3.mp4: offset=+0.5s, conf=0.92
+  cam2.mp4 <-> cam3.mp4: offset=-0.7s, conf=0.88
+
+Step 3: Global Optimization...
+  RMSE: 0.025s
+
+FINAL OFFSETS:
+  cam1.mp4: +0.0s
+  cam2.mp4: +1.2s
+  cam3.mp4: +0.5s
+
+Applying video offsets...
+Synchronization complete!
+```
+
+## Next Steps
 
 <CardGroup cols={2}>
-
-<Card title="Write Content" icon="pen-to-square" href="/essentials/markdown">
-  Learn MDX syntax and start writing your documentation.
-</Card>
-
-<Card title="Customize style" icon="palette" href="/essentials/settings">
-  Make your docs match your brand perfectly.
-</Card>
-
-<Card title="Add code examples" icon="square-code" href="/essentials/code">
-  Include syntax-highlighted code blocks.
-</Card>
-
-<Card title="API documentation" icon="code" href="/api-reference/introduction">
-  Auto-generate API docs from OpenAPI specs.
-</Card>
-
+  <Card title="Using the UI" icon="browser" href="/guides/using-the-ui">
+    Learn about all UI features and advanced workflows
+  </Card>
+  
+  <Card title="Configuration" icon="gear" href="/guides/configuration">
+    Customize sync parameters and processing options
+  </Card>
+  
+  <Card title="Core Concepts" icon="book" href="/concepts/synchronization-methods">
+    Understand how the sync algorithms work
+  </Card>
+  
+  <Card title="Interpreting Results" icon="chart-line" href="/guides/interpreting-results">
+    Learn how to interpret confidence scores and diagnostics
+  </Card>
 </CardGroup>
 
-<Note>
-  **Need help?** See our [full documentation](https://mintlify.com/docs) or join our [community](https://mintlify.com/community).
-</Note>
+## Troubleshooting
+
+<AccordionGroup>
+  <Accordion title="FFmpeg not found">
+    If you see errors about FFmpeg during sync or export:
+    
+    - **macOS**: `brew install ffmpeg`
+    - **Windows**: Download from [ffmpeg.org](https://ffmpeg.org/download.html) and add to PATH
+    - **Linux**: `sudo apt install ffmpeg`
+    
+    Verify installation: `ffmpeg -version`
+  </Accordion>
+  
+  <Accordion title="Low confidence scores">
+    If all confidence scores are below 0.3:
+    
+    1. **Try the other sync method**: Audio ↔ Visual
+    2. **Check video overlap**: Ensure videos were recorded at the same time
+    3. **Verify content**: Videos need sufficient motion (visual) or clear audio (audio method)
+    4. **Increase max_offset_sec**: Edit `src/audio_sync.py` or `src/visual_sync.py` if videos have large offsets
+  </Accordion>
+  
+  <Accordion title="Out of memory errors">
+    For large videos or many files:
+    
+    1. **Reduce processing resolution**: Edit `downsample` parameter in `src/visual_sync.py`
+    2. **Use audio sync**: Generally more memory-efficient than visual
+    3. **Process fewer videos**: Sync in batches of 3-4 instead of all at once
+  </Accordion>
+  
+  <Accordion title="Sync takes too long">
+    To speed up processing:
+    
+    1. **Reduce frame skip**: Edit `step` parameter in `src/visual_sync.py` (default: 3)
+    2. **Limit audio window**: Edit `window_sec` in `src/audio_sync.py` (default: 30s)
+    3. **Use audio sync**: Typically faster than visual for videos under 10 minutes
+  </Accordion>
+</AccordionGroup>

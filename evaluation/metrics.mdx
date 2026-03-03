@@ -1,0 +1,521 @@
+---
+title: Evaluation Metrics
+description: Complete reference for all metrics computed by the evaluation suite
+---
+
+The `compute_metrics.py` script aggregates results from `results.csv` into five metric categories. All metrics are written to `metrics_summary.json` and printed to the console.
+
+## Metric Categories
+
+<CardGroup cols={3}>
+  <Card title="Accuracy" icon="bullseye">
+    Error magnitude and distribution
+  </Card>
+  <Card title="Cross-Method Agreement" icon="handshake">
+    Audio vs visual consistency
+  </Card>
+  <Card title="Confidence Validation" icon="circle-check">
+    Confidence score reliability
+  </Card>
+  <Card title="Efficiency" icon="gauge-high">
+    Runtime performance
+  </Card>
+  <Card title="Resource Usage" icon="server">
+    CPU and memory consumption
+  </Card>
+  <Card title="Grouped (Sensitivity)" icon="layer-group">
+    Breakdown by video characteristics
+  </Card>
+</CardGroup>
+
+---
+
+## 1. Accuracy Metrics
+
+Measures how closely estimated offsets match ground truth, computed separately for audio and visual methods.
+
+### Per-Method Metrics
+
+<ParamField path="mae_ms" type="float">
+  **Mean Absolute Error** — Average of `|estimated - true|` across all test cases.
+  
+  Lower is better. Typical values: 5-20 ms for audio, 10-50 ms for visual.
+</ParamField>
+
+<ParamField path="rmse_ms" type="float">
+  **Root Mean Square Error** — `sqrt(mean((estimated - true)^2))`.
+  
+  Penalizes large errors more heavily than MAE. Always ≥ MAE.
+</ParamField>
+
+<ParamField path="median_error_ms" type="float">
+  **Median Absolute Error** — 50th percentile of error distribution.
+  
+  More robust to outliers than MAE. If median is much less than MAE, outliers are driving up the mean.
+</ParamField>
+
+<ParamField path="max_error_ms" type="float">
+  **Maximum Error** — Worst-case error across all test cases.
+  
+  Useful for understanding failure modes and worst-case latency bounds.
+</ParamField>
+
+<ParamField path="count" type="int">
+  Number of test cases evaluated for this method.
+</ParamField>
+
+### Per-Offset Breakdown
+
+<ParamField path="mae_per_offset_ms" type="object">
+  Dictionary mapping each true offset (e.g., `-1000`, `+500`) to the MAE for that offset magnitude.
+  
+  **Use Case**: Identify if accuracy degrades at extreme offsets or specific offset ranges.
+  
+  ```json Example
+  {
+    "-1000": 8.2,
+    "-500": 11.3,
+    "-100": 15.7,
+    "100": 14.2,
+    "500": 10.8,
+    "1000": 9.1
+  }
+  ```
+</ParamField>
+
+### Interpretation
+
+<Info>
+**Expected Results**:
+- **Audio (GCC-PHAT)**: MAE typically 5-15 ms for clear audio. Degrades with noisy or low-energy signals.
+- **Visual (Motion)**: MAE typically 10-50 ms depending on motion level. Low-motion videos may have higher error due to weak correlation peaks.
+</Info>
+
+<Warning>
+If MAE significantly exceeds 50 ms for audio or 100 ms for visual, check for:
+- Extreme offsets beyond the correlation window (`max_offset_sec`)
+- Very low motion or audio energy
+- Codec issues or corrupted source videos
+</Warning>
+
+---
+
+## 2. Cross-Method Agreement
+
+Measures how consistently audio and visual methods agree on the estimated offset for the same test case.
+
+<ParamField path="mean_audio_video_diff_ms" type="float">
+  Mean of `|audio_estimate - visual_estimate|` across all test cases.
+  
+  Lower indicates stronger cross-method agreement. Typical values: 20-50 ms.
+</ParamField>
+
+<ParamField path="median_audio_video_diff_ms" type="float">
+  Median of the cross-method differences.
+  
+  More robust to outliers than the mean.
+</ParamField>
+
+<ParamField path="pct_within_threshold" type="float">
+  Percentage of test cases where `|audio_estimate - visual_estimate| < threshold_ms`.
+  
+  Default threshold: 100 ms. Typical values: 60-90%.
+</ParamField>
+
+<ParamField path="threshold_ms" type="float">
+  Agreement threshold in milliseconds (default: 100).
+</ParamField>
+
+<ParamField path="n_pairs" type="int">
+  Number of test cases with both audio and visual results.
+</ParamField>
+
+### Interpretation
+
+<Tip>
+**High Agreement** (`pct_within_threshold > 80%`):
+- Both methods are likely estimating the correct offset
+- Confidence scores from both methods can be combined (e.g., weighted average)
+
+**Low Agreement** (`pct_within_threshold < 50%`):
+- One or both methods may be failing on certain video types
+- Check grouped metrics to identify which sensitivity tags correlate with disagreement
+</Tip>
+
+---
+
+## 3. Confidence Validation
+
+Assesses whether confidence scores reliably predict error magnitude. A good confidence metric should have **negative correlation** with error (high confidence = low error).
+
+### Per-Method Metrics
+
+<ParamField path="pearson_confidence_vs_error" type="float">
+  **Pearson correlation coefficient** between confidence score and absolute error.
+  
+  - **Range**: -1 (perfect negative correlation) to +1 (perfect positive correlation)
+  - **Target**: Negative values indicate confidence is a useful predictor
+  - **Typical values**: -0.3 to -0.6 for well-calibrated methods
+</ParamField>
+
+<ParamField path="mae_all_ms" type="float">
+  MAE across all test cases (no filtering).
+</ParamField>
+
+<ParamField path="mae_filtered_ms" type="float">
+  MAE after removing the bottom 20% confidence cases.
+  
+  **Use Case**: Simulate a filtering strategy where low-confidence results are rejected.
+  
+  If `mae_filtered < mae_all`, confidence filtering improves accuracy.
+</ParamField>
+
+<ParamField path="confidence_threshold" type="float">
+  The 20th percentile confidence score (cases below this are filtered).
+</ParamField>
+
+<ParamField path="n_after_filter" type="int">
+  Number of test cases remaining after filtering (should be ~80% of `n_total`).
+</ParamField>
+
+<ParamField path="n_total" type="int">
+  Total number of test cases before filtering.
+</ParamField>
+
+### Interpretation
+
+<CodeGroup>
+```json Good Calibration (Audio Example)
+{
+  "audio": {
+    "pearson_confidence_vs_error": -0.52,
+    "mae_all_ms": 12.3,
+    "mae_filtered_ms": 8.7,
+    "confidence_threshold": 0.75,
+    "n_after_filter": 19,
+    "n_total": 24
+  }
+}
+```
+
+```json Poor Calibration (Visual Example)
+{
+  "visual": {
+    "pearson_confidence_vs_error": -0.08,
+    "mae_all_ms": 35.2,
+    "mae_filtered_ms": 34.8,
+    "confidence_threshold": 0.62,
+    "n_after_filter": 19,
+    "n_total": 24
+  }
+}
+```
+</CodeGroup>
+
+<Note>
+**Good calibration**: Pearson < -0.3 and `mae_filtered` significantly lower than `mae_all`.
+
+**Poor calibration**: Pearson near 0 or positive, minimal improvement from filtering. In this case, confidence scores are not reliable predictors and should not be used for filtering or weighting.
+</Note>
+
+---
+
+## 4. Efficiency Metrics
+
+Measures runtime performance characteristics.
+
+### Per-Method Metrics
+
+<ParamField path="mean_runtime_seconds" type="float">
+  Average processing time per test case.
+  
+  **Typical values**:
+  - Audio: 2-5 seconds (depends on FFmpeg extraction + GCC-PHAT computation)
+  - Visual: 3-10 seconds (depends on video length and frame rate)
+</ParamField>
+
+<ParamField path="median_runtime_seconds" type="float">
+  Median runtime per test case (more robust to outliers).
+</ParamField>
+
+<ParamField path="total_runtime_seconds" type="float">
+  Sum of all runtimes for this method.
+  
+  **Use Case**: Estimate total pipeline execution time.
+</ParamField>
+
+<ParamField path="runtime_per_video_minute" type="float" default="(optional)">
+  Mean runtime normalized by video length: `runtime_seconds / (video_length_sec / 60)`.
+  
+  **Use Case**: Compare efficiency across videos of different lengths.
+  
+  Only present if `video_length_sec` is available in results.csv.
+</ParamField>
+
+### Interpretation
+
+<Tip>
+**Expected Runtime Scaling**:
+- **Audio**: Roughly linear with video length (FFmpeg extraction is the bottleneck)
+- **Visual**: Superlinear with video length due to frame-by-frame processing and cross-correlation window size
+
+If `runtime_per_video_minute` is constant, the method scales linearly. If it increases with video length, there's superlinear scaling.
+</Tip>
+
+---
+
+## 5. Resource Usage Metrics
+
+Tracks peak CPU and memory consumption during synchronization.
+
+### Per-Method Metrics
+
+<ParamField path="mean_peak_cpu_percent" type="float">
+  Average peak CPU usage across all test cases.
+  
+  **Note**: This is per-process CPU%, not system-wide. Values > 100% indicate multi-core utilization.
+</ParamField>
+
+<ParamField path="max_peak_cpu_percent" type="float">
+  Maximum peak CPU usage observed across all test cases.
+</ParamField>
+
+<ParamField path="mean_peak_memory_mb" type="float">
+  Average peak memory (RSS) in megabytes.
+</ParamField>
+
+<ParamField path="max_peak_memory_mb" type="float">
+  Maximum peak memory observed.
+  
+  **Use Case**: Ensure the pipeline fits within available system memory.
+</ParamField>
+
+### Interpretation
+
+<Info>
+**Typical Resource Usage**:
+- **Audio**: 200-500 MB memory, 30-60% CPU (single-threaded NumPy/SciPy operations)
+- **Visual**: 150-400 MB memory, 30-50% CPU (OpenCV frame extraction is I/O-bound)
+
+Both methods use temporary directories that are cleaned up after each case, so memory does not accumulate across test cases.
+</Info>
+
+<Warning>
+If peak memory exceeds 1 GB, consider:
+- Processing shorter videos
+- Reducing the correlation window size (`max_offset_sec`)
+- Downsampling audio or video resolution before correlation
+</Warning>
+
+---
+
+## 6. Grouped Metrics (Sensitivity Analysis)
+
+Breaks down accuracy metrics by sensitivity tags to identify which video characteristics affect performance.
+
+### Available Groupings
+
+<Tabs>
+  <Tab title="video_length_sec">
+    Bins: `<30s`, `30-60s`, `60-120s`, `>120s`
+    
+    **Use Case**: Assess if accuracy degrades for very short or very long videos.
+  </Tab>
+  
+  <Tab title="motion_level">
+    Bins: `low` (< 0.25), `medium` (0.25-0.5), `high` (0.5-0.75), `very_high` (≥ 0.75)
+    
+    **Use Case**: Identify if visual sync fails on low-motion videos.
+  </Tab>
+  
+  <Tab title="audio_energy_level">
+    Bins: `low` (< 0.25), `medium` (0.25-0.5), `high` (0.5-0.75), `very_high` (≥ 0.75)
+    
+    **Use Case**: Identify if audio sync fails on quiet videos.
+  </Tab>
+</Tabs>
+
+### Structure
+
+```json Example: motion_level grouping
+{
+  "grouped_by_tag": {
+    "motion_level": {
+      "audio": {
+        "low": { "mae_ms": 12.3, "rmse_ms": 15.2, "count": 6 },
+        "medium": { "mae_ms": 11.8, "rmse_ms": 14.5, "count": 12 },
+        "high": { "mae_ms": 10.5, "rmse_ms": 13.1, "count": 6 }
+      },
+      "visual": {
+        "low": { "mae_ms": 45.7, "rmse_ms": 58.3, "count": 6 },
+        "medium": { "mae_ms": 28.2, "rmse_ms": 35.1, "count": 12 },
+        "high": { "mae_ms": 18.4, "rmse_ms": 22.9, "count": 6 }
+      }
+    }
+  }
+}
+```
+
+### Interpretation
+
+<CodeGroup>
+```text Visual Sync: Motion Sensitivity
+Low motion:    MAE = 45.7 ms  (weak correlation peaks)
+Medium motion: MAE = 28.2 ms
+High motion:   MAE = 18.4 ms  (strong correlation peaks)
+
+→ Visual sync accuracy improves with motion level
+```
+
+```text Audio Sync: Motion Independence
+Low motion:    MAE = 12.3 ms
+Medium motion: MAE = 11.8 ms
+High motion:   MAE = 10.5 ms
+
+→ Audio sync is largely independent of motion level (as expected)
+```
+</CodeGroup>
+
+<Tip>
+**Using Grouped Metrics**:
+1. Identify which tag bins have significantly higher MAE
+2. Check if cross-method agreement is lower for those bins
+3. Consider hybrid strategies: use audio sync for low-motion videos, visual sync for silent videos
+</Tip>
+
+---
+
+## Example Output
+
+<CodeGroup>
+```json metrics_summary.json (condensed)
+{
+  "accuracy": {
+    "audio": {
+      "mae_ms": 12.34,
+      "rmse_ms": 15.67,
+      "median_error_ms": 10.5,
+      "max_error_ms": 45.2,
+      "count": 24,
+      "mae_per_offset_ms": { "-1000": 8.2, "-500": 11.3, ... }
+    },
+    "visual": { ... }
+  },
+  "cross_method_agreement": {
+    "mean_audio_video_diff_ms": 23.45,
+    "pct_within_threshold": 87.5,
+    "threshold_ms": 100.0
+  },
+  "confidence_validation": {
+    "audio": {
+      "pearson_confidence_vs_error": -0.52,
+      "mae_all_ms": 12.34,
+      "mae_filtered_ms": 8.7
+    },
+    "visual": { ... }
+  },
+  "efficiency": {
+    "audio": { "mean_runtime_seconds": 3.42, "runtime_per_video_minute": 2.1 },
+    "visual": { "mean_runtime_seconds": 5.12, "runtime_per_video_minute": 3.8 }
+  },
+  "resource_usage": {
+    "audio": { "mean_peak_cpu_percent": 45.2, "mean_peak_memory_mb": 312.4 },
+    "visual": { "mean_peak_cpu_percent": 38.1, "mean_peak_memory_mb": 256.7 }
+  },
+  "grouped_by_tag": { ... }
+}
+```
+
+```bash Console Summary Table
+======================================================================
+  EVALUATION METRICS SUMMARY
+======================================================================
+
+── Accuracy ───────────────────────────────────────────
+  [AUDIO]
+    MAE:    12.34 ms
+    RMSE:   15.67 ms
+    Median: 10.50 ms
+    Max:    45.20 ms
+    Count:  24
+    Per-offset MAE:
+      -1000 ms → 8.20 ms error
+       -500 ms → 11.30 ms error
+         ...
+
+── Cross-Method Agreement ─────────────────────────────
+  Mean |audio − visual| diff: 23.45 ms
+  % within 100ms:             87.5%
+
+── Confidence Validation ──────────────────────────────
+  [AUDIO]
+    Pearson(confidence, error): -0.5200
+    MAE (all):                  12.34 ms
+    MAE (filtered, top 80%):     8.70 ms
+
+── Efficiency ─────────────────────────────────────────
+  [AUDIO]
+    Mean runtime: 3.42s
+    Per video-min: 2.10s
+
+── Resource Usage ─────────────────────────────────────
+  [AUDIO]
+    Mean peak CPU:    45.2%
+    Mean peak memory: 312.4 MB
+
+======================================================================
+```
+</CodeGroup>
+
+---
+
+## Metric Computation Details
+
+### Pearson Correlation
+
+Computed using NumPy's `corrcoef`:
+
+```python compute_metrics.py:38-42
+def _safe_pearson(x: np.ndarray, y: np.ndarray) -> float:
+    if len(x) < 3 or np.std(x) < 1e-12 or np.std(y) < 1e-12:
+        return 0.0
+    return float(np.corrcoef(x, y)[0, 1])
+```
+
+### Confidence Filtering
+
+Bottom 20% quantile:
+
+```python compute_metrics.py:138-145
+threshold = np.quantile(confs, CONFIDENCE_FILTER_QUANTILE)
+mask = confs >= threshold
+if mask.sum() > 0:
+    mae_filtered = np.mean(errors[mask])
+```
+
+### Sensitivity Binning
+
+Continuous tags are binned using `pd.cut`:
+
+```python compute_metrics.py:217-221
+if tag_col == "video_length_sec":
+    bins = [0, 30, 60, 120, float("inf")]
+    labels = ["<30s", "30-60s", "60-120s", ">120s"]
+else:
+    bins = [0, 0.25, 0.5, 0.75, float("inf")]
+    labels = ["low", "medium", "high", "very_high"]
+```
+
+---
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Visualization" href="/evaluation/visualization" icon="chart-line">
+    See how metrics are visualized in publication-ready plots
+  </Card>
+  
+  <Card title="Workflow" href="/evaluation/workflow" icon="diagram-project">
+    Return to the step-by-step pipeline guide
+  </Card>
+</CardGroup>
